@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>New workspace</title>
+    <style>
+        body { font-family: "Segoe UI", Arial, sans-serif; background: #eef1f5; margin: 0; padding: 25px; }
+        .wrapper { max-width: 500px; margin: auto; background: white; padding: 20px; border-radius: 8px; border: 1px solid #cfd6df; }
+        input, textarea { width: 100%; padding: 8px; margin: 6px 0 12px; box-sizing: border-box; }
+        button { background: #1f2937; color: white; border: none; padding: 10px 16px; cursor: pointer; }
+        .error { color: #dc2626; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <div class="wrapper">
+        <h1>Create workspace</h1>
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit">Create</button>
+        </form>
+        <p><a href="{% url 'graphs:index' %}">Back to list</a></p>
+    </div>
+</body>
+</html>

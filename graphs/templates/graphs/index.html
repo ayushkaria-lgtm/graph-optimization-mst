@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Graph MST – Workspaces</title>
+    <style>
+        body { font-family: "Segoe UI", Arial, sans-serif; background: #eef1f5; margin: 0; padding: 25px; }
+        .wrapper { max-width: 900px; margin: auto; background: white; border: 1px solid #cfd6df; border-radius: 8px; overflow: hidden; }
+        .header { padding: 20px; border-bottom: 2px solid #1f2937; }
+        .header h1 { margin: 0; font-size: 22px; }
+        .content { padding: 20px; }
+        a { color: #2563eb; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .btn { display: inline-block; background: #1f2937; color: white; padding: 10px 16px; border-radius: 6px; margin-top: 10px; }
+        .btn:hover { background: #374151; }
+        ul { list-style: none; padding: 0; }
+        li { padding: 8px 0; border-bottom: 1px solid #e5e7eb; }
+        li:last-child { border-bottom: none; }
+    </style>
+</head>
+<body>
+    <div class="wrapper">
+        <div class="header">
+            <h1>Graph Optimization using Minimum Spanning Tree</h1>
+            <p>Create or open a workspace to edit graphs and run Prim's and Kruskal's algorithms.</p>
+        </div>
+        <div class="content">
+            <a href="{% url 'graphs:workspace_create' %}" class="btn">Create new workspace</a>
+            <h2>Recent workspaces</h2>
+            {% if workspaces %}
+                <ul>
+                    {% for ws in workspaces %}
+                        <li>
+                            <a href="{% url 'graphs:workspace_detail' workspace_id=ws.workspace_id %}">{{ ws.name }}</a>
+                            <small> – {{ ws.updated_at|date:"M d, H:i" }}</small>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>No workspaces yet. Create one to get started.</p>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>

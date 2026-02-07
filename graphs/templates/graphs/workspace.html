@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ workspace.name }} – Graph MST</title>
+    <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: "Segoe UI", Arial, sans-serif; background: #1a1d24; color: #e5e7eb; margin: 0; padding: 16px; }
+        .wrapper { max-width: 1400px; margin: 0 auto; }
+        .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+        .header h1 { margin: 0; font-size: 1.35rem; font-weight: 600; }
+        .header a { color: #60a5fa; }
+        .grid { display: grid; grid-template-columns: 320px 1fr; gap: 16px; min-width: 0; }
+        @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+        .compare-grid { display: none; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+        .compare-grid.visible { display: grid; }
+        .compare-panel { background: #252830; border: 1px solid #374151; border-radius: 8px; padding: 12px; min-width: 0; }
+        .compare-panel h3 { margin: 0 0 8px; font-size: 14px; color: #60a5fa; }
+        .compare-panel .net-wrap { width: 100%; height: 360px; border: 1px solid #374151; border-radius: 6px; background: #111; }
+        .viz-single { display: block; }
+        .viz-single.hidden { display: none; }
+        .panel { background: #252830; border: 1px solid #374151; border-radius: 8px; padding: 16px; }
+        .panel h2 { margin: 0 0 12px; font-size: 1rem; color: #9ca3af; }
+        label { display: block; font-size: 12px; font-weight: 600; margin-top: 10px; }
+        input, textarea { width: 100%; padding: 8px; margin: 4px 0 10px; background: #111; border: 1px solid #374151; color: #e5e7eb; border-radius: 4px; }
+        button { background: #3b82f6; color: white; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-right: 6px; margin-bottom: 6px; }
+        button:hover { background: #2563eb; }
+        button.secondary { background: #374151; }
+        button.secondary:hover { background: #4b5563; }
+        #network { width: 100%; height: 420px; border: 1px solid #374151; border-radius: 6px; background: #111; min-height: 420px; }
+        #networkPlaceholder { display: none; width: 100%; height: 420px; border: 1px solid #374151; border-radius: 6px; background: #1f2937; color: #9ca3af; align-items: center; justify-content: center; font-size: 14px; text-align: center; padding: 20px; box-sizing: border-box; }
+        #networkPlaceholder.visible { display: flex; }
+        #networkContainer { position: relative; }
+        #networkContainer.has-graph #networkPlaceholder { display: none; }
+        #networkContainer.has-graph #network { display: block; }
+        #networkContainer:not(.has-graph) #network { display: none; }
+        .result-row { font-size: 13px; margin: 6px 0; }
+        .result-row strong { color: #60a5fa; }
+        .algo-buttons { margin: 10px 0; }
+        .versions { max-height: 200px; overflow-y: auto; }
+        .versions li { padding: 6px 0; border-bottom: 1px solid #374151; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .versions button { margin: 0; padding: 4px 10px; font-size: 11px; }
+        .saving { font-size: 11px; color: #9ca3af; }
+        .flow-bar { margin-top: 8px; padding: 8px 12px; background: #1f2937; border-radius: 6px; font-size: 13px; color: #9ca3af; display: none; }
+        .flow-bar.visible { display: block; }
+        .flow-bar strong { color: #22c55e; }
+        .flow-progress { height: 4px; background: #374151; border-radius: 2px; margin-top: 6px; overflow: hidden; }
+        .flow-progress-inner { height: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); border-radius: 2px; transition: width 0.35s ease-out; }
+        #networkContainer.flow-active .flow-progress-inner { transition: width 0.4s ease-out; }
+    </style>
+</head>
+<body>
+    <div class="wrapper">
+        <div class="header">
+            <h1>{{ workspace.name }}</h1>
+            <div>
+                <a href="{% url 'graphs:index' %}">All workspaces</a>
+                <span class="saving" id="saveStatus"></span>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="panel">
+                <h2>Graph input</h2>
+                <label>Vertices (comma-separated)</label>
+                <input type="text" id="vertices" value="{{ workspace.nodes|join:',' }}" placeholder="A,B,C,D">
+                <label>Edges (one per line: u v weight)</label>
+                <textarea id="edges" rows="6" placeholder="A B 2&#10;B C 3">{{ edges_text }}</textarea>
+                <div class="algo-buttons">
+                    <button type="button" id="btnRunPrim">Run Prim's</button>
+                    <button type="button" id="btnRunKruskal">Run Kruskal's</button>
+                    <button type="button" id="btnCompare" class="secondary">Compare both</button>
+                </div>
+                <div id="results">
+                    <div class="result-row"><strong>Prim's cost:</strong> <span id="primCost">–</span> <span id="primTime"></span></div>
+                    <div class="result-row"><strong>Kruskal's cost:</strong> <span id="kruskalCost">–</span> <span id="kruskalTime"></span></div>
+                </div>
+                <h2 style="margin-top: 16px;">Version history</h2>
+                <ul class="versions" id="versionList">
+                    {% for v in versions %}
+                    <li>
+                        <span>{{ v.created_at|date:"M d, H:i" }} {% if v.comment %}{{ v.comment }}{% endif %}</span>
+                        <button type="button" class="secondary" data-version-id="{{ v.pk }}">Restore</button>
+                    </li>
+                    {% empty %}
+                    <li>No versions yet.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            <div class="panel">
+                <h2>Visualization</h2>
+                <div id="vizSingle" class="viz-single">
+                    <div id="networkContainer">
+                        <div id="networkPlaceholder" class="visible">Enter vertices (e.g. A,B,C) and edges (one per line: A B 2) above. The graph will appear here and update as you type.</div>
+                        <div id="network"></div>
+                    </div>
+                    <div id="flowBar" class="flow-bar">
+                        <span id="flowText">Flow: step <strong id="flowStep">0</strong> of <strong id="flowTotal">0</strong></span>
+                        <div class="flow-progress"><div id="flowProgressInner" class="flow-progress-inner" style="width: 0%;"></div></div>
+                    </div>
+                </div>
+                <div id="compareGrid" class="compare-grid">
+                    <div class="compare-panel">
+                        <h3>Prim's MST</h3>
+                        <div id="networkPrim" class="net-wrap"></div>
+                        <div class="result-row" style="margin-top:8px"><strong>Total cost:</strong> <span id="comparePrimCost">–</span></div>
+                    </div>
+                    <div class="compare-panel">
+                        <h3>Kruskal's MST</h3>
+                        <div id="networkKruskal" class="net-wrap"></div>
+                        <div class="result-row" style="margin-top:8px"><strong>Total cost:</strong> <span id="compareKruskalCost">–</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        const workspaceId = "{{ workspace.workspace_id }}";
+        const csrfToken = "{{ csrf_token }}";
+        const initialData = {{ graph_data_json|safe }};
+
+        const verticesInput = document.getElementById("vertices");
+        const edgesInput = document.getElementById("edges");
+        const saveStatus = document.getElementById("saveStatus");
+        const primCost = document.getElementById("primCost");
+        const primTime = document.getElementById("primTime");
+        const kruskalCost = document.getElementById("kruskalCost");
+        const kruskalTime = document.getElementById("kruskalTime");
+        const networkContainer = document.getElementById("networkContainer");
+        const networkPlaceholder = document.getElementById("networkPlaceholder");
+
+        function parseFormGraph() {
+            const nodes = verticesInput.value.split(",").map(function(s) { return s.trim(); }).filter(Boolean);
+            const edgeLines = edgesInput.value.trim().split("\n").filter(Boolean);
+            const edges = [];
+            for (let i = 0; i < edgeLines.length; i++) {
+                const parts = edgeLines[i].trim().split(/\s+/);
+                if (parts.length >= 3) edges.push([parts[0], parts[1], parseFloat(parts[2]) || 0]);
+            }
+            return { nodes: nodes, edges: edges };
+        }
+
+        let saveTimeout = null;
+        function autoSave() {
+            saveStatus.textContent = "Saving…";
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(function() {
+                const graph = parseFormGraph();
+                fetch("/workspace/" + workspaceId + "/update/", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+                    body: JSON.stringify({ nodes: graph.nodes, edges: graph.edges })
+                })
+                .then(function(r) { return r.json(); })
+                .then(function() { saveStatus.textContent = "Saved"; setTimeout(function() { saveStatus.textContent = ""; }, 2000); })
+                .catch(function() { saveStatus.textContent = "Error"; });
+            }, 800);
+        }
+        verticesInput.addEventListener("input", autoSave);
+        edgesInput.addEventListener("input", autoSave);
+
+        var nodesDataSet = new vis.DataSet([]);
+        var edgeDataSet = new vis.DataSet([]);
+        var edgeIdMap = {};
+        var allEdgesList = [];
+        const container = document.getElementById("network");
+        var network = new vis.Network(container, { nodes: nodesDataSet, edges: edgeDataSet }, {
+            nodes: { font: { color: "#e5e7eb", size: 16 }, color: { background: "#374151", border: "#60a5fa" } },
+            edges: { font: { color: "#9ca3af", size: 12 } },
+            physics: { enabled: true, barnesHut: { gravitationalConstant: -3000, springLength: 120 } }
+        });
+
+        function rebuildNetwork(nodesList, edgesList) {
+            if (!nodesList || nodesList.length === 0) {
+                networkContainer.classList.remove("has-graph");
+                networkPlaceholder.classList.add("visible");
+                return;
+            }
+            networkContainer.classList.add("has-graph");
+            networkPlaceholder.classList.remove("visible");
+            nodesDataSet.clear();
+            edgeDataSet.clear();
+            allEdgesList = [];
+            edgeIdMap = {};
+            nodesList.forEach(function(n) {
+                nodesDataSet.add({ id: n, label: String(n) });
+            });
+            edgesList.forEach(function(e, i) {
+                const from = e[0], to = e[1], w = e[2];
+                const id = "e" + i;
+                allEdgesList.push({ id: id, from: from, to: to, label: String(w), color: "#6b7280", width: 1 });
+                edgeDataSet.add(allEdgesList[allEdgesList.length - 1]);
+                edgeIdMap[from + "-" + to] = id;
+                edgeIdMap[to + "-" + from] = id;
+            });
+        }
+
+        const flowBar = document.getElementById("flowBar");
+        const flowText = document.getElementById("flowText");
+        const flowStepEl = document.getElementById("flowStep");
+        const flowTotalEl = document.getElementById("flowTotal");
+        const flowProgressInner = document.getElementById("flowProgressInner");
+        const vizSingle = document.getElementById("vizSingle");
+        const compareGrid = document.getElementById("compareGrid");
+        var networkPrim = null, networkKruskal = null;
+        const EDGE_DIM = "#4b5563";
+        const EDGE_CURRENT = "#f59e0b";
+        const EDGE_SELECTED = "#22c55e";
+        const STEP_MS = 850;
+        const CURRENT_PHASE_MS = 380;
+
+        function resetEdges() {
+            allEdgesList.forEach(function(e) {
+                edgeDataSet.update({ id: e.id, color: EDGE_DIM, width: 1 });
+            });
+        }
+
+        function setFlowUI(step, total) {
+            flowStepEl.textContent = step;
+            flowTotalEl.textContent = total;
+            flowProgressInner.style.width = total > 0 ? (100 * step / total) + "%" : "0%";
+        }
+
+        function animateMstFlow(mstEdges, stepMs) {
+            stepMs = stepMs || STEP_MS;
+            const total = mstEdges.length;
+            if (total === 0) return;
+            flowBar.classList.add("visible");
+            networkContainer.classList.add("flow-active");
+            setFlowUI(0, total);
+            resetEdges();
+            var i = 0;
+            function runStep() {
+                if (i >= total) {
+                    flowBar.classList.remove("visible");
+                    networkContainer.classList.remove("flow-active");
+                    return;
+                }
+                var u = mstEdges[i][0], v = mstEdges[i][1];
+                var id = edgeIdMap[u + "-" + v] || edgeIdMap[v + "-" + u];
+                setFlowUI(i + 1, total);
+                if (id) {
+                    edgeDataSet.update({ id: id, color: EDGE_CURRENT, width: 5 });
+                    setTimeout(function() {
+                        edgeDataSet.update({ id: id, color: EDGE_SELECTED, width: 4 });
+                        i++;
+                        setTimeout(runStep, stepMs - CURRENT_PHASE_MS);
+                    }, CURRENT_PHASE_MS);
+                } else {
+                    i++;
+                    setTimeout(runStep, stepMs);
+                }
+            }
+            setTimeout(runStep, 320);
+        }
+
+        function showMstResult(mstEdges, highlightOnly) {
+            resetEdges();
+            mstEdges.forEach(function(e) {
+                const u = e[0], v = e[1];
+                const id = edgeIdMap[u + "-" + v] || edgeIdMap[v + "-" + u];
+                if (id) edgeDataSet.update({ id: id, color: EDGE_SELECTED, width: 4 });
+            });
+            if (!highlightOnly && mstEdges.length) setTimeout(function() { animateMstFlow(mstEdges, STEP_MS); }, 300);
+        }
+
+        var vizTimeout = null;
+        function refreshVisualization() {
+            clearTimeout(vizTimeout);
+            vizTimeout = setTimeout(function() {
+                const graph = parseFormGraph();
+                rebuildNetwork(graph.nodes, graph.edges);
+            }, 300);
+        }
+        verticesInput.addEventListener("input", refreshVisualization);
+        verticesInput.addEventListener("change", refreshVisualization);
+        edgesInput.addEventListener("input", refreshVisualization);
+        edgesInput.addEventListener("change", refreshVisualization);
+
+        function runMstThen(fn) {
+            fetch("/workspace/" + workspaceId + "/run-mst/")
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    if (data.error) { primCost.textContent = kruskalCost.textContent = data.error; return; }
+                    primCost.textContent = data.prim.total_weight;
+                    primTime.textContent = "(" + (data.prim.execution_time_seconds * 1000).toFixed(2) + " ms)";
+                    kruskalCost.textContent = data.kruskal.total_weight;
+                    kruskalTime.textContent = "(" + (data.kruskal.execution_time_seconds * 1000).toFixed(2) + " ms)";
+                    fn(data);
+                })
+                .catch(function() { primCost.textContent = kruskalCost.textContent = "Error"; });
+        }
+
+        function buildCompareNetwork(containerId, nodesList, edgesList, mstEdgesList, edgeColor) {
+            var c = document.getElementById(containerId);
+            if (!c || !nodesList.length) return;
+            c.innerHTML = "";
+            var nDs = new vis.DataSet(nodesList.map(function(n) { return { id: n, label: String(n) }; }));
+            var eMap = {};
+            var eDs = new vis.DataSet(edgesList.map(function(e, i) {
+                var from = e[0], to = e[1], w = e[2];
+                var id = "e" + i;
+                eMap[from + "-" + to] = eMap[to + "-" + from] = id;
+                var inMst = mstEdgesList.some(function(m) { return (m[0] === from && m[1] === to) || (m[0] === to && m[1] === from); });
+                return { id: id, from: from, to: to, label: String(w), color: inMst ? (edgeColor || "#22c55e") : "#4b5563", width: inMst ? 4 : 1 };
+            }));
+            var net = new vis.Network(c, { nodes: nDs, edges: eDs }, { nodes: { font: { color: "#e5e7eb", size: 14 }, color: { background: "#374151", border: "#60a5fa" } }, edges: { font: { size: 11 } }, physics: { enabled: true } });
+            return net;
+        }
+
+        document.getElementById("btnRunPrim").onclick = function() {
+            vizSingle.classList.remove("hidden");
+            compareGrid.classList.remove("visible");
+            runMstThen(function(data) {
+                rebuildNetwork(data.vertices || initialData.nodes, data.edges ? data.edges.map(function(e) { return [e.from, e.to, e.weight]; }) : initialData.edges);
+                showMstResult(data.prim.edges.map(function(e) { return [e.from, e.to, e.weight]; }));
+            });
+        };
+        document.getElementById("btnRunKruskal").onclick = function() {
+            vizSingle.classList.remove("hidden");
+            compareGrid.classList.remove("visible");
+            runMstThen(function(data) {
+                rebuildNetwork(data.vertices || initialData.nodes, data.edges ? data.edges.map(function(e) { return [e.from, e.to, e.weight]; }) : initialData.edges);
+                showMstResult(data.kruskal.edges.map(function(e) { return [e.from, e.to, e.weight]; }));
+            });
+        };
+        document.getElementById("btnCompare").onclick = function() {
+            runMstThen(function(data) {
+                var nodes = data.vertices || initialData.nodes || [];
+                var edges = data.edges ? data.edges.map(function(e) { return [e.from, e.to, e.weight]; }) : (initialData.edges || []);
+                if (!nodes.length || !edges.length) return;
+                vizSingle.classList.add("hidden");
+                compareGrid.classList.add("visible");
+                document.getElementById("comparePrimCost").textContent = data.prim.total_weight;
+                document.getElementById("compareKruskalCost").textContent = data.kruskal.total_weight;
+                var primMst = data.prim.edges.map(function(e) { return [e.from, e.to, e.weight]; });
+                var kruskalMst = data.kruskal.edges.map(function(e) { return [e.from, e.to, e.weight]; });
+                buildCompareNetwork("networkPrim", nodes, edges, primMst, "#22c55e");
+                buildCompareNetwork("networkKruskal", nodes, edges, kruskalMst, "#3b82f6");
+            });
+        };
+
+        (function init() {
+            const nodesData = initialData.nodes || [];
+            const edgesData = initialData.edges || [];
+            if (nodesData.length > 0) {
+                rebuildNetwork(nodesData, edgesData);
+                if (initialData.prim && initialData.prim.length) {
+                    primCost.textContent = initialData.prim_cost != null ? initialData.prim_cost : "–";
+                    kruskalCost.textContent = initialData.kruskal_cost != null ? initialData.kruskal_cost : "–";
+                    if (initialData.prim_time != null) primTime.textContent = "(" + (initialData.prim_time * 1000).toFixed(2) + " ms)";
+                    if (initialData.kruskal_time != null) kruskalTime.textContent = "(" + (initialData.kruskal_time * 1000).toFixed(2) + " ms)";
+                    showMstResult(initialData.prim, true);
+                }
+            } else {
+                networkContainer.classList.remove("has-graph");
+                networkPlaceholder.classList.add("visible");
+            }
+        })();
+
+        document.querySelectorAll("#versionList button[data-version-id]").forEach(function(btn) {
+            btn.onclick = function() {
+                const versionId = btn.getAttribute("data-version-id");
+                fetch("/workspace/" + workspaceId + "/restore/" + versionId + "/", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken }
+                })
+                .then(function(r) { return r.json(); })
+                .then(function() { location.reload(); });
+            };
+        });
+    })();
+    </script>
+</body>
+</html>
